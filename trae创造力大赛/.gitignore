@@ -1,0 +1,14 @@
+# 依赖与构建产物
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+
+# 数据库不入 Git（seed 脚本可重建）
+server/data/*.db
+*.db
+
+# IDE 本地文件
+.trae/
+.vscode/
+.DS_Store
