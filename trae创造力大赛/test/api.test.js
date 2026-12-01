@@ -157,11 +157,12 @@ test('GET /api/me 返回用户态（含刚投递/举报记录）', async () => {
   assert.ok(res.body.reports.some((r) => r.jobId === 'job_001'));
 });
 
-test('POST /api/verify 模拟认证后 verified=true', async () => {
-  const res = await withCookie(request(app).post('/api/verify')).expect(200);
+test('POST /api/verify 模拟学生认证后 verified=true', async () => {
+  const res = await withCookie(request(app).post('/api/verify')).send({ type: 'student' }).expect(200);
   assert.strictEqual(res.body.verified, true);
   const me = await withCookie(request(app).get('/api/me')).expect(200);
   assert.strictEqual(me.body.user.verified, true);
+  assert.strictEqual(me.body.user.identityStatus, 'student_verified');
 });
 
 test('POST /api/jobs/:id/inspect 实时体检更新缓存', async () => {

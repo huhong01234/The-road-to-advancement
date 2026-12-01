@@ -13,6 +13,7 @@
 1. 回调函数:将后面要执行的函数作为参数传递给前面异步函数，这就回导致前面的异步函数执行完毕后，再执行后面要执行的函数。
 缺点：当异步任务前途过多时，会导致回调地狱问题（回调函数嵌套过深，排查问题困难，导致代码难以阅读和维护）。
 2. Promise工作原理：
--  
+- Promise是一个构造函数， new Promise()会返回一个Promise实例对象。首先它有一个状态属性，初始值是pending，状态有三种可能：pending、fulfilled、rejected。当你在new Promise()中调用resolve或reject函数时，会将状态变成fulfilled或rejected。
 
-3. async/await
+
+

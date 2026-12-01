@@ -64,8 +64,15 @@ if (fs.existsSync(distDir)) {
 app.use(errorHandler);
 
 if (require.main === module) {
+  // 空库自动播种：部署实例（DB_PATH 指向临时目录）首次启动或重建后自动恢复演示数据
+  const jobCount = db.prepare('SELECT COUNT(*) AS c FROM jobs').get();
+  if (jobCount.c === 0) {
+    const { seed } = require('./seed');
+    seed();
+  }
+
   const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => {
+  app.listen(PORT, '0.0.0.0', () => {
     console.log(`[兼职避雷针] 服务已启动: http://localhost:${PORT}`);
   });
 }

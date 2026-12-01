@@ -31,6 +31,7 @@ function rowToJob(row) {
     schedule: row.schedule,
     description: row.description,
     publisher: row.publisher,
+    publisherIdentity: row.publisher_identity || null,
     skills: JSON.parse(row.skills_json),
     timeSlots: JSON.parse(row.time_slots_json),
     createdAt: row.created_at,
@@ -166,6 +167,7 @@ function toListItem(jobRow, risk, flags) {
     schedule: job.schedule,
     description: job.description,
     publisher: job.publisher,
+    publisherIdentity: job.publisherIdentity,
     skills: job.skills,
     timeSlots: job.timeSlots,
     risk,
@@ -191,6 +193,13 @@ function hashText(text) {
   return crypto.createHash('sha256').update(String(text)).digest('hex').slice(0, 16);
 }
 
+/** 联系电话对外脱敏：138****1234（公开接口不返回完整手机号） */
+function maskPhone(phone) {
+  const p = String(phone || '');
+  if (!/^\d{11}$/.test(p)) return '';
+  return `${p.slice(0, 3)}****${p.slice(-4)}`;
+}
+
 module.exports = {
   REASON_OPTIONS,
   REASON_MAP,
@@ -206,5 +215,6 @@ module.exports = {
   toListItem,
   shortId,
   logInspection,
-  hashText
+  hashText,
+  maskPhone
 };

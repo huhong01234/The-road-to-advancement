@@ -1,12 +1,95 @@
 /**
- * routes/jobs.js — 岗位列表、详情、收藏、投递（挂载于 /api/jobs）
+ * routes/jobs.js — 岗位列表、详情、发布、收藏、投递（挂载于 /api/jobs）
  */
 const express = require('express');
 const { db } = require('../db');
-const { badRequest, notFound, conflict } = require('../middleware/errors');
+const { inspectJob } = require('../riskEngine');
+const { HttpError, badRequest, notFound, conflict, asyncWrap } = require('../middleware/errors');
 const svc = require('../jobsService');
 
 const router = express.Router();
+
+// ---- 发布字段限制（AGENTS.md §9：前后端同校验） ----
+const LIMITS = { title: 60, salary: 40, location: 80, schedule: 80, description: 1000, publisher: 40 };
+const PHONE_RE = /^1\d{10}$/;
+const CATEGORIES = ['家教', '校园大使', '餐饮', '促销', '客服', '线上'];
+
+function trimField(value, name, max, { required = true } = {}) {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (!v) {
+    if (required) throw badRequest(`请填写${name}`);
+    return '';
+  }
+  if (v.length > max) throw badRequest(`${name}不能超过 ${max} 字`);
+  return v;
+}
+
+/** 发布前身份门槛：学生需学生认证；商家/家长/场地方需实名认证 */
+function assertPublishable(user) {
+  if (!user.phone) {
+    throw new HttpError(403, 'PHONE_REQUIRED', '发布前请先保存联系电话');
+  }
+  if (user.role === 'student') {
+    if (user.identity_status !== 'student_verified') {
+      throw new HttpError(403, 'IDENTITY_REQUIRED', '学生发布需先完成学生认证');
+    }
+  } else if (user.identity_status !== 'realname_verified') {
+    throw new HttpError(403, 'IDENTITY_REQUIRED', '校外发布需先完成实名认证');
+  }
+}
+
+/** POST /api/jobs — 发布订单：电话/身份校验 + AI 预检（红拦截）+ 写库 */
+router.post('/', asyncWrap(async (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
+  assertPublishable(user);
+
+  const body = req.body || {};
+  const job = {
+    title: trimField(body.title, '岗位标题', LIMITS.title),
+    category: CATEGORIES.includes(body.category) ? body.category : '家教',
+    salary: trimField(body.salary, '薪资', LIMITS.salary),
+    location: trimField(body.location, '地点', LIMITS.location),
+    distance: Number.isFinite(Number(body.distance)) && Number(body.distance) >= 0 ? Math.round(Number(body.distance)) : 1000,
+    schedule: trimField(body.schedule, '时间安排', LIMITS.schedule),
+    description: trimField(body.description, '岗位描述', LIMITS.description),
+    publisher: trimField(body.publisher, '发布者名称', LIMITS.publisher)
+  };
+
+  const skills = Array.isArray(body.skills) ? body.skills.map((s) => String(s).trim()).filter(Boolean) : [];
+  if (skills.length > 8) throw badRequest('技能标签最多 8 个');
+  const timeSlots = Array.isArray(body.timeSlots) ? body.timeSlots.map((s) => String(s).trim()).filter(Boolean) : [];
+
+  // AI 预检（确定性规则引擎）
+  let risk = inspectJob(job);
+  // 已完成实名认证的家长/场地方等个人发布者，不能仅因个人身份标黄（AGENTS.md §8）
+  if (risk.level === 'yellow' && risk.tags.every((t) => t === '仅个人发布') && user.identity_status === 'realname_verified') {
+    risk = {
+      level: 'green',
+      tags: ['实名发布'],
+      reason: '发布者已完成实名认证，岗位信息可溯源，未命中兼职诈骗特征。',
+      advice: '可以正常投递。'
+    };
+  }
+  if (risk.level === 'red') {
+    throw new HttpError(403, 'PRECHECK_BLOCKED', `AI 预检命中高危特征（${risk.tags.join('、')}），已拦截发布：${risk.advice}`);
+  }
+
+  const id = svc.shortId('job');
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO jobs (id, title, category, salary, location, distance, schedule, description, publisher, publisher_user_id, publisher_identity, skills_json, time_slots_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id, job.title, job.category, job.salary, job.location, job.distance, job.schedule,
+    job.description, job.publisher, req.userId, user.identity_status,
+    JSON.stringify(skills), JSON.stringify(timeSlots), now, now
+  );
+  svc.saveRisk(id, risk);
+
+  const row = svc.getJobRow(id);
+  const flags = svc.getUserFlags(req.userId);
+  res.status(201).json(svc.toListItem(row, risk, flags));
+}));
 
 /** GET /api/jobs?query=&category=&risk=&distance= */
 router.get('/', (req, res) => {

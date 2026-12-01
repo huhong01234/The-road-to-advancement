@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   schedule TEXT NOT NULL,
   description TEXT NOT NULL,
   publisher TEXT NOT NULL,
+  publisher_user_id TEXT,
+  publisher_identity TEXT,
   skills_json TEXT NOT NULL,
   time_slots_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -46,6 +48,9 @@ CREATE TABLE IF NOT EXISTS risk_results (
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
+  phone TEXT,
+  role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','merchant','parent','venue')),
+  identity_status TEXT NOT NULL DEFAULT 'none' CHECK(identity_status IN ('none','student_verified','realname_verified')),
   verified INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -115,6 +120,28 @@ CREATE INDEX IF NOT EXISTS idx_inspection_hash ON inspection_logs(input_hash);
 
 function initSchema() {
   db.exec(DDL);
+  migrate();
+}
+
+/** 轻量迁移：老库补齐 v7 新增列（幂等） */
+function migrate() {
+  const jobCols = db.prepare('PRAGMA table_info(jobs)').all().map((c) => c.name);
+  if (!jobCols.includes('publisher_user_id')) {
+    db.exec('ALTER TABLE jobs ADD COLUMN publisher_user_id TEXT');
+  }
+  if (!jobCols.includes('publisher_identity')) {
+    db.exec('ALTER TABLE jobs ADD COLUMN publisher_identity TEXT');
+  }
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('phone')) {
+    db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
+  }
+  if (!userCols.includes('role')) {
+    db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'student'");
+  }
+  if (!userCols.includes('identity_status')) {
+    db.exec("ALTER TABLE users ADD COLUMN identity_status TEXT NOT NULL DEFAULT 'none'");
+  }
 }
 
 initSchema();
