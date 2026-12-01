@@ -1,0 +1,22 @@
+{
+  "name": "jianzhi-bileizhen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "兼职避雷针——校园 AI 防骗兼职平台（TRAE 创造力大赛）",
+  "main": "server/app.js",
+  "scripts": {
+    "seed": "node server/seed.js",
+    "start": "node server/app.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.2.0",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "supertest": "^7.0.0"
+  }
+}

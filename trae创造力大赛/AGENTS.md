@@ -19,7 +19,7 @@
 2. 提交截止 **2026-12-25 23:59**，作品帖 12/24 前提交留缓冲
 3. 技术口径：前端 **Vue 3 + Vite 5 + Vue Router 4（hash 模式）**（纯 JS，不引入 TS/Pinia）；后端 **Node.js 20 + Express 4 + better-sqlite3**；不引入计划外依赖，避免微服务/缓存/消息队列
 4. 双轨交付：主 = Node 服务公开部署链接；静态降级包仅作官方通道强制纯静态时的备用
-5. 演示稳定：风险体检由后端确定性规则引擎完成，同一输入结果恒定，不依赖外部 LLM
+5. 演示稳定：风险体检的**定级（红/黄/绿）与标签由后端确定性规则引擎产出**，同一输入结果恒定；LLM（DeepSeek）仅可选润色「说人话的理由」文案，`LLM_API_KEY` 缺失/超时/失败一律自动回退规则预置文案，不配置 key 也能完整运行
 6. TRAE 与官方社区同账号全程一致；赛道标签不可改
 7. 可核验：截图 ≥3 张 + TRAE Session ID ≥3 个
 
@@ -37,6 +37,7 @@
 | 部署细节 | `docs/技术文档.md` §9（托管要求、HTTPS、故障重建） |
 | 比赛规则、排期、评分打法 | `docs/参赛方案.md` |
 | 提交前核查 | `docs/参赛方案.md` §6 提交物清单与核查表 |
+| 看高保真设计稿 / 截图素材 | OpenDesign 本地项目：`C:\Users\34014\AppData\Roaming\Open Design\namespaces\release-stable-win\data\projects\91ccc3cf-29df-4d59-92ac-48a5f18868ee\jianzhi-bileizhen-ui.html`（同目录含 `components.html`、`variables.html`、`design-tokens.css`）。**仅作视觉参考与截图素材，不作为可运行产品架构** |
 
 **文档冲突时以 `docs/` 原文为准；不要修改 `docs/` 除非规则变更（须同步需求文档与技术文档）。**
 
@@ -54,14 +55,15 @@
 **关键决策（选型依据）**
 
 - 轻量优先：一个 Node 服务、一个 SQLite 文件、一个 `frontend/` Vue 工程
-- 规则引擎优先：体检结果确定性，演示不依赖外部 LLM
+- 规则引擎优先：定级确定性，演示不依赖外部 LLM；LLM（DeepSeek，key 存 `.env` 不入 Git）只润色体检理由文案，失败回退预置文案
 - 状态以服务端为准：浏览器只留 HttpOnly Cookie 匿名用户 ID，收藏/投递/举报/评价全落库
 - 前端组件化但保持轻：纯 JS、组合式函数，控制复杂度与构建风险
 
 ```
 jianzhi-bileizhen/
 ├── package.json            # 服务端依赖与脚本（seed / start / test）
-├── server/                 # app.js 入口｜db.js 建表｜seed.js 种子｜riskEngine.js 引擎
+├── .env                    # 本地敏感配置（LLM key 等，不入 Git）；模板 .env.example
+├── server/                 # app.js 入口｜db.js 建表｜seed.js 种子｜riskEngine.js 引擎｜llmClient.js LLM 润色｜loadEnv.js
 │   ├── routes/            # jobs / inspect / reports / reviews / match / me / knowledge
 │   ├── middleware/        # user.js 匿名 Cookie｜errors.js 统一错误
 │   └── data/jianzhi.db    # 不入 Git，seed 可重建
@@ -162,11 +164,12 @@ jianzhi-bileizhen/
 - SQL 一律参数化；用户输入渲染前 `textContent` 转义，禁止拼 `innerHTML`
 - 长度限制：自由文本 ≤2000、举报备注 ≤200、评价 ≤300（前后端同校验）
 - Cookie：HttpOnly + SameSite=Lax（HTTPS 加 Secure）；请求体 `express.json({limit:'20kb'})`
+- LLM API key 只存根目录 `.env`（已 gitignore）；后端不向任何接口/日志回显完整 key
 - `jianzhi.db` 不入 Git；每模块开独立 TRAE 会话留 Session ID
 
 ## 10. 部署速查
 
-环境变量：`PORT`=3000｜`DB_PATH`=server/data/jianzhi.db｜`NODE_ENV`=production｜`TRUST_PROXY`=1
+环境变量（key 等敏感值存根目录 `.env`，不入 Git，模板见 `.env.example`）：`PORT`=3000｜`DB_PATH`=server/data/jianzhi.db｜`NODE_ENV`=production｜`TRUST_PROXY`=1｜`LLM_API_KEY`（可选，DeepSeek key，启用理由润色）｜`LLM_BASE_URL`/`LLM_MODEL`/`LLM_TIMEOUT_MS`（可选）
 
 ```bash
 npm ci                                            # 服务端依赖
