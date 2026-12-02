@@ -5,14 +5,15 @@ const express = require('express');
 const { db } = require('../db');
 const { inspectJob } = require('../riskEngine');
 const { HttpError, badRequest, notFound, conflict, asyncWrap } = require('../middleware/errors');
+const { requireLogin } = require('../middleware/user');
 const svc = require('../jobsService');
 
 const router = express.Router();
 
 // ---- 发布字段限制（AGENTS.md §9：前后端同校验） ----
-const LIMITS = { title: 60, salary: 40, location: 80, schedule: 80, description: 1000, publisher: 40 };
-const PHONE_RE = /^1\d{10}$/;
+const LIMITS = { title: 60, salary: 40, location: 80, schedule: 80, description: 1000, skill: 12 };
 const CATEGORIES = ['家教', '校园大使', '餐饮', '促销', '客服', '线上'];
+const ROLE_LABEL = { student: '学生', merchant: '商家', parent: '家长', venue: '场地方' };
 
 function trimField(value, name, max, { required = true } = {}) {
   const v = typeof value === 'string' ? value.trim() : '';
@@ -39,25 +40,36 @@ function assertPublishable(user) {
 }
 
 /** POST /api/jobs — 发布订单：电话/身份校验 + AI 预检（红拦截）+ 写库 */
-router.post('/', asyncWrap(async (req, res) => {
+router.post('/', requireLogin, asyncWrap(async (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
   assertPublishable(user);
 
   const body = req.body || {};
+  const category = typeof body.category === 'string' ? body.category.trim() : '';
+  if (category && !CATEGORIES.includes(category)) {
+    throw badRequest('岗位类型不支持');
+  }
+
   const job = {
     title: trimField(body.title, '岗位标题', LIMITS.title),
-    category: CATEGORIES.includes(body.category) ? body.category : '家教',
+    category: category || '家教',
     salary: trimField(body.salary, '薪资', LIMITS.salary),
     location: trimField(body.location, '地点', LIMITS.location),
     distance: Number.isFinite(Number(body.distance)) && Number(body.distance) >= 0 ? Math.round(Number(body.distance)) : 1000,
     schedule: trimField(body.schedule, '时间安排', LIMITS.schedule),
     description: trimField(body.description, '岗位描述', LIMITS.description),
-    publisher: trimField(body.publisher, '发布者名称', LIMITS.publisher)
+    // 发布者名称由后端按角色生成，不信任前端传入，避免冒用他人主体
+    publisher: `${ROLE_LABEL[user.role] || '校园'}发布`
   };
 
-  const skills = Array.isArray(body.skills) ? body.skills.map((s) => String(s).trim()).filter(Boolean) : [];
+  const skills = [...new Set(
+    (Array.isArray(body.skills) ? body.skills : [])
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+  )];
   if (skills.length > 8) throw badRequest('技能标签最多 8 个');
-  const timeSlots = Array.isArray(body.timeSlots) ? body.timeSlots.map((s) => String(s).trim()).filter(Boolean) : [];
+  if (skills.some((s) => s.length > LIMITS.skill)) throw badRequest(`单个技能标签不能超过 ${LIMITS.skill} 字`);
+  const timeSlots = (Array.isArray(body.timeSlots) ? body.timeSlots : []).map((s) => String(s).trim()).filter(Boolean);
 
   // AI 预检（确定性规则引擎）
   let risk = inspectJob(job);
@@ -88,7 +100,7 @@ router.post('/', asyncWrap(async (req, res) => {
 
   const row = svc.getJobRow(id);
   const flags = svc.getUserFlags(req.userId);
-  res.status(201).json(svc.toListItem(row, risk, flags));
+  res.status(201).json(svc.toListItem(row, risk, flags, req.userId));
 }));
 
 /** GET /api/jobs?query=&category=&risk=&distance= */
@@ -127,7 +139,7 @@ router.get('/', (req, res) => {
     const risk = row.risk_level
       ? { level: row.risk_level, tags: JSON.parse(row.risk_tags), reason: row.risk_reason, advice: row.risk_advice }
       : svc.getOrComputeRisk(row);
-    return svc.toListItem(row, risk, flags);
+    return svc.toListItem(row, risk, flags, req.userId);
   });
 
   const summary = {
@@ -146,17 +158,30 @@ router.get('/:id', (req, res) => {
 
   const risk = svc.getOrComputeRisk(row);
   const flags = svc.getUserFlags(req.userId);
-  const item = svc.toListItem(row, risk, flags);
+  const item = svc.toListItem(row, risk, flags, req.userId);
 
   const reviewAgg = db
-    .prepare('SELECT COUNT(*) AS count, ROUND(AVG(rating), 1) AS average FROM reviews WHERE job_id = ?')
+    .prepare(`
+      SELECT COUNT(*) AS count,
+             ROUND(AVG(rating), 1) AS average,
+             SUM(CASE WHEN rating <= 2 THEN 1 ELSE 0 END) AS low_count
+      FROM reviews WHERE job_id = ?
+    `)
     .get(row.id);
   item.reviewSummary = { count: reviewAgg.count || 0, average: reviewAgg.average || 0 };
+  // F7：评价计入岗位可信度（派生指标，不改风险等级）
+  item.credibility = svc.computeCredibility({
+    count: reviewAgg.count || 0,
+    average: reviewAgg.average || 0,
+    lowCount: reviewAgg.low_count || 0
+  });
+  // 站内沟通可用性：岗位有真实发布者且不是自己发布的
+  item.canChat = Boolean(row.publisher_user_id && row.publisher_user_id !== req.userId);
   res.json(item);
 });
 
 /** POST /api/jobs/:id/favorite — 收藏（幂等） */
-router.post('/:id/favorite', (req, res) => {
+router.post('/:id/favorite', requireLogin, (req, res) => {
   const row = svc.getJobRow(req.params.id);
   if (!row) throw notFound('岗位不存在');
   db.prepare('INSERT OR IGNORE INTO favorites (user_id, job_id, created_at) VALUES (?, ?, ?)').run(
@@ -168,15 +193,18 @@ router.post('/:id/favorite', (req, res) => {
 });
 
 /** DELETE /api/jobs/:id/favorite — 取消收藏 */
-router.delete('/:id/favorite', (req, res) => {
+router.delete('/:id/favorite', requireLogin, (req, res) => {
   db.prepare('DELETE FROM favorites WHERE user_id = ? AND job_id = ?').run(req.userId, req.params.id);
   res.json({ favorite: false });
 });
 
 /** POST /api/jobs/:id/apply — 投递 */
-router.post('/:id/apply', (req, res) => {
+router.post('/:id/apply', requireLogin, (req, res) => {
   const row = svc.getJobRow(req.params.id);
   if (!row) throw notFound('岗位不存在');
+  if (row.publisher_user_id === req.userId) {
+    throw conflict('不能投递自己发布的岗位', 'CANNOT_APPLY_OWN_JOB');
+  }
 
   const existing = db
     .prepare('SELECT * FROM applications WHERE user_id = ? AND job_id = ?')
@@ -193,11 +221,19 @@ router.post('/:id/apply', (req, res) => {
       'INSERT INTO applications (id, user_id, job_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(svc.shortId('app'), req.userId, row.id, 'applied', now, now);
   }
+
+  // 投递即开通站内会话（仅当岗位有真实发布者；种子岗位为平台发布，跳过）
+  if (row.publisher_user_id) {
+    db.prepare(
+      'INSERT OR IGNORE INTO conversations (id, job_id, applicant_id, publisher_id, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(svc.shortId('conv'), row.id, req.userId, row.publisher_user_id, now);
+  }
+
   res.status(201).json({ applied: true, status: 'applied' });
 });
 
 /** DELETE /api/jobs/:id/apply — 撤销投递 */
-router.delete('/:id/apply', (req, res) => {
+router.delete('/:id/apply', requireLogin, (req, res) => {
   const existing = db
     .prepare('SELECT * FROM applications WHERE user_id = ? AND job_id = ?')
     .get(req.userId, req.params.id);

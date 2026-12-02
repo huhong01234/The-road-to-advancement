@@ -155,7 +155,7 @@ function getUserFlags(userId) {
 }
 
 /** 岗位行 → 列表/详情条目（含风险与用户标记） */
-function toListItem(jobRow, risk, flags) {
+function toListItem(jobRow, risk, flags, userId) {
   const job = rowToJob(jobRow);
   return {
     id: job.id,
@@ -173,7 +173,9 @@ function toListItem(jobRow, risk, flags) {
     risk,
     reported: flags ? flags.reportedSet.has(job.id) : false,
     favorite: flags ? flags.favSet.has(job.id) : false,
-    applied: flags ? flags.appMap.get(job.id) === 'applied' : false
+    applied: flags ? flags.appMap.get(job.id) === 'applied' : false,
+    // 是否是当前用户自己发布的岗位：前端据此隐藏接单入口，后端投递接口同样拦截
+    isOwner: Boolean(userId && jobRow.publisher_user_id === userId)
   };
 }
 
@@ -200,6 +202,44 @@ function maskPhone(phone) {
   return `${p.slice(0, 3)}****${p.slice(-4)}`;
 }
 
+/**
+ * 学生评价 → 岗位口碑可信度（确定性派生指标，不改变风险等级）
+ * 评分 = 均分权重 60 + 评价数权重 40（10 条封顶）；差评占比 ≥30% 且 ≥3 条时降档。
+ * @param {{count:number, average:number, lowCount:number}} agg
+ * @returns {{score:number, level:'high'|'medium'|'low'|'none', label:string, reason:string, count:number, average:number}}
+ */
+function computeCredibility({ count = 0, average = 0, lowCount = 0 } = {}) {
+  if (!count) {
+    return {
+      score: 0,
+      level: 'none',
+      label: '暂无口碑',
+      reason: '还没有学生评价，暂无法评估岗位口碑。',
+      count: 0,
+      average: 0
+    };
+  }
+
+  const avg = Number(average) || 0;
+  let score = Math.round((avg / 5) * 60 + Math.min(count, 10) / 10 * 40);
+  const lowRatio = lowCount / count;
+  if (count >= 3 && lowRatio >= 0.3) score = Math.max(0, score - 10);
+
+  let level = score >= 80 ? 'high' : score >= 60 ? 'medium' : 'low';
+  if (count >= 3 && lowRatio >= 0.3) {
+    level = level === 'high' ? 'medium' : 'low';
+  }
+
+  const reasonMap = {
+    high: `${count} 位同学评价，均分 ${avg}，口碑可信度较高。`,
+    medium: `${count} 位同学评价，均分 ${avg}，口碑可信度中等。`,
+    low: `${count} 位同学评价，均分 ${avg}，负面反馈较多，建议谨慎。`
+  };
+  const labelMap = { high: '口碑较好', medium: '口碑中等', low: '口碑偏低' };
+
+  return { score, level, label: labelMap[level], reason: reasonMap[level], count, average: avg };
+}
+
 module.exports = {
   REASON_OPTIONS,
   REASON_MAP,
@@ -216,5 +256,6 @@ module.exports = {
   shortId,
   logInspection,
   hashText,
-  maskPhone
+  maskPhone,
+  computeCredibility
 };

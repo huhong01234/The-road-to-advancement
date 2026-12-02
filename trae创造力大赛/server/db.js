@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS risk_results (
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
+  account TEXT,
+  password_hash TEXT,
+  password_salt TEXT,
+  nickname TEXT,
   phone TEXT,
   role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','merchant','parent','venue')),
   identity_status TEXT NOT NULL DEFAULT 'none' CHECK(identity_status IN ('none','student_verified','realname_verified')),
@@ -109,6 +113,26 @@ CREATE TABLE IF NOT EXISTS knowledge (
   tip TEXT NOT NULL
 );
 
+-- 站内聊天：一个岗位 + 一个投递者 = 一个会话；仅投递双方可见
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  applicant_id TEXT NOT NULL,
+  publisher_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_message_at TEXT,
+  UNIQUE(job_id, applicant_id)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  read_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_category ON jobs(category);
 CREATE INDEX IF NOT EXISTS idx_jobs_distance ON jobs(distance);
 CREATE INDEX IF NOT EXISTS idx_risk_level ON risk_results(level);
@@ -116,6 +140,9 @@ CREATE INDEX IF NOT EXISTS idx_applications_user ON applications(user_id);
 CREATE INDEX IF NOT EXISTS idx_reports_job ON reports(job_id);
 CREATE INDEX IF NOT EXISTS idx_reviews_job ON reviews(job_id);
 CREATE INDEX IF NOT EXISTS idx_inspection_hash ON inspection_logs(input_hash);
+CREATE INDEX IF NOT EXISTS idx_conversations_applicant ON conversations(applicant_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_publisher ON conversations(publisher_id);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at);
 `;
 
 function initSchema() {
@@ -142,6 +169,20 @@ function migrate() {
   if (!userCols.includes('identity_status')) {
     db.exec("ALTER TABLE users ADD COLUMN identity_status TEXT NOT NULL DEFAULT 'none'");
   }
+  if (!userCols.includes('account')) {
+    db.exec('ALTER TABLE users ADD COLUMN account TEXT');
+  }
+  if (!userCols.includes('password_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
+  }
+  if (!userCols.includes('password_salt')) {
+    db.exec('ALTER TABLE users ADD COLUMN password_salt TEXT');
+  }
+  if (!userCols.includes('nickname')) {
+    db.exec('ALTER TABLE users ADD COLUMN nickname TEXT');
+  }
+  // 账号（手机号）唯一；游客的 account 为 NULL，不参与唯一约束
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_account ON users(account) WHERE account IS NOT NULL');
 }
 
 initSchema();

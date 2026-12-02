@@ -58,7 +58,7 @@
 - 轻量优先：一个 Node 服务、一个 SQLite 文件、一个 `frontend/` Vue 工程
 - 规则引擎优先：定级确定性，演示不依赖外部 LLM；LLM（DeepSeek，key 存 `.env` 不入 Git）只润色体检理由文案，失败回退预置文案
 - 状态以服务端为准：浏览器只留 HttpOnly Cookie 匿名用户 ID，角色、联系电话、身份认证、发布/收藏/投递/举报/评价全落库
-- 发布先验身份：所有用户发布前必须有联系电话；学生需学生认证，商家/家长/场地方等校外人员需实名认证
+- 发布先验身份：所有操作类接口先验登录（游客只读）；发布前必须有联系电话；学生需学生认证，商家/家长/场地方等校外人员需实名认证
 - 设计稿边界：OpenDesign 当前只显示首页，顶部目录和其他 `.doc-section` 必须隐藏；不得用 `display:block!important` 解除隐藏。运行产品仍保留完整路由与接口
 - 前端组件化但保持轻：纯 JS、组合式函数，控制复杂度与构建风险
 
@@ -67,20 +67,20 @@ jianzhi-bileizhen/
 ├── package.json            # 服务端依赖与脚本（seed / start / test）
 ├── .env                    # 本地敏感配置（LLM key 等，不入 Git）；模板 .env.example
 ├── server/                 # app.js 入口｜db.js 建表｜seed.js 种子｜riskEngine.js 引擎｜llmClient.js LLM 润色｜loadEnv.js
-│   ├── routes/            # jobs / inspect / reports / reviews / match / me / knowledge
+│   ├── routes/            # jobs / inspect / reports / reviews / match / me / auth / chat / knowledge
 │   ├── middleware/        # user.js 匿名 Cookie｜errors.js 统一错误
 │   └── data/jianzhi.db    # 不入 Git，seed 可重建
 ├── frontend/               # Vue 3 + Vite 工程（独立 package.json）
 │   ├── vite.config.js     # /api 代理
 │   └── src/               # router/ api/ composables/ components/ views/ assets/main.css
-└── test/                   # riskEngine.test.js + api.test.js
+└── test/                   # riskEngine.test.js + api.test.js + chat.test.js
 ```
 
 ## 4. 数据库表与 API 一览
 
-**9 张表**：`jobs`（岗位/发布者快照）、`risk_results`（风险缓存，详情优先读）、`users`（匿名用户、role、phone、identity_status）、`applications`（投递，UNIQUE(user_id,job_id)）、`favorites`、`reports`（举报）、`reviews`（评价，rating 1–5）、`inspection_logs`（体检日志）、`knowledge`（知识库）
+**11 张表**：`jobs`（岗位/发布者快照）、`risk_results`（风险缓存，详情优先读）、`users`（游客或账号用户，含 account/密码哈希/nickname/phone/role/identity_status）、`applications`（投递，UNIQUE(user_id,job_id)）、`favorites`、`reports`（举报）、`reviews`（评价，rating 1–5）、`inspection_logs`（体检日志）、`knowledge`（知识库）、`conversations`（会话：岗位+投递者+发布者，UNIQUE(job_id,applicant_id)）、`messages`（站内消息，含 read_at）
 
-**20 个接口**（错误统一 `{error:{code,message}}`；状态码 200/201/400/403/404/409/422/500）：
+**28 个接口**（错误统一 `{error:{code,message}}`；状态码 200/201/400/401/403/404/409/422/500）：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -100,6 +100,14 @@ jianzhi-bileizhen/
 | PUT | `/api/me/role` | 切换学生/商家/家长/场地方 |
 | POST | `/api/verify` | 模拟学生认证或校外实名认证 |
 | GET | `/api/me/jobs` | 当前用户的发布记录 |
+| POST | `/api/auth/register` | 手机号 + 密码创建账号（自动登录，游客数据并入） |
+| POST | `/api/auth/login` | 登录（scrypt 校验；游客数据并入） |
+| POST | `/api/auth/logout` | 退出登录（清除 Cookie，回到游客态） |
+| POST | `/api/jobs/:id/conversations` | 投递者发起站内会话（需已投递，幂等） |
+| GET | `/api/conversations` | 我的会话列表（含未读数） |
+| GET | `/api/conversations/:id/messages` | 会话消息（仅参与者） |
+| POST | `/api/conversations/:id/messages` | 发送站内消息（≤500 字） |
+| POST | `/api/conversations/:id/read` | 标记会话已读 |
 | GET | `/api/knowledge` | 防骗知识库 |
 
 完整字段、请求/响应示例见 `docs/技术文档.md` §3–§4。
@@ -108,26 +116,31 @@ jianzhi-bileizhen/
 
 | hash | 页面 |
 | --- | --- |
-| `#/` | 首页接单台（搜索 + 筛选与匹配入口 + 订单流） |
+| `#/` | 首页接单台（搜索 + 类型/风险/距离筛选 + 智能匹配入口 + 订单流） |
 | `#/job/:id` | 职位详情 |
 | `#/report/:id` | 举报页 |
 | `#/inspect` | 自由文本体检 |
+| `#/messages` | 会话列表 |
+| `#/chat/:id` | 站内聊天 |
 | `#/publish` | 发布订单 |
-| `#/match` | 筛选与匹配（基础筛选 + 时间/技能偏好 + 结果） |
+| `#/login` | 登录 |
+| `#/register` | 注册账号 |
 | `#/me` | 我的 |
 | `#/knowledge` | 防骗知识库 |
 
 - 未知 hash 重定向 `#/`；页面切换先渲染加载态（骨架屏）再调 API
 - API 数据经 `src/api/index.js` 获取，不写死在前端
-- 首页搜索输入防抖 300ms；筛选与智能匹配统一进入 `#/match`，不再使用独立匹配抽屉
+- 首页搜索输入防抖 300ms；类型/风险/距离为首页常驻 chips 直接筛选；时间/技能偏好在「智能匹配」抽屉（MatchDrawer）内完成，不单独占用路由
 - 底部导航固定五项：兼职、体检、发布、知识、我的；「发布」位于中间，不使用会遮挡订单的浮动按钮
 - 收藏/投递/举报/评价/发布：接口成功后再更新 UI，失败回滚并提示重试
 
-## 6. 功能清单（F1–F13）
+## 6. 功能清单（F1–F15）
 
-- **P0 底线**：F1 首页接单台｜F2 AI 风险体检｜F3 职位详情｜F4 一键举报｜F5 投递（刷新后仍在，可撤销）｜F6 联系电话+学生认证/校外实名｜F13 发布订单（AI 预检、落库、首页可见）
+- **P0 底线**：F1 首页接单台｜F2 AI 风险体检｜F3 职位详情｜F4 一键举报｜F5 投递（刷新后仍在，可撤销；自己的订单不可投递）｜F6 联系电话+学生认证/校外实名｜F13 发布订单（AI 预检、落库、首页可见）
+- **账号**：F14 注册/登录/退出（手机号 + 密码，scrypt 加盐哈希）。**游客只读**：可浏览岗位、筛选、查看风险报告与详情；收藏/投递/举报/评价/发布/体检/匹配/认证/资料编辑均需登录（401 LOGIN_REQUIRED，前端自动跳登录页）
+- **站内沟通**：F15 投递后与发布者一对一聊天（按岗位建会话、仅投递双方可见、3 秒轮询、未读数、≤500 字）
 - **P1 重要**：F7 互助评价（持久化+可信度）｜F8 筛选与智能匹配（类型/风险/距离/时间/技能同页，`POST /api/match` 带理由推荐）｜F9 自由文本体检（`POST /api/inspect`）
-- **P2 加分**：F10 收藏｜F11 课表导入喂 F8｜F12 知识库
+- **P2 加分**：F10 收藏｜F12 知识库
 - 时间不足按 P2 → P1 砍；F1–F6、F13 为底线，发布入口不可删除
 
 ## 7. 实现顺序
@@ -167,8 +180,8 @@ jianzhi-bileizhen/
 
 **视觉铁律**（完整 token 见 `docs/UI设计文档.md` §2）
 
-- 风险色仅用于风险相关元素：红 `#E5484D` / 黄 `#F5A623` / 绿 `#30A46C`；基础色冷灰纸面 `#F3F5F2` + 墨黑 `#171A16` + 白卡片
-- 数字 `tabular-nums`；卡片/按钮圆角 8、标签 6；图标 Lucide 线性 2px，风险徽标必须图标+文字
+- 风险色仅用于风险相关元素：红 `#B8524A` / 黄 `#C98A2E` / 绿 `#4B9B78`（徽标带 1px 描边）；基础色冷灰纸面 `#FAFAFA` + 主文本 `#222` + 白卡片；品牌绿 `#2F7A65` 用于主操作与聚焦态
+- 数字 `tabular-nums`；卡片/按钮/输入框圆角 12、标签 8；图标 Lucide 线性 2px，风险徽标必须图标+文字
 - 禁止：紫色渐变、玻璃拟态、emoji 图标、sparkles 类 AI 装饰、营销 hero、卡片嵌套、色条表达风险
 
 **行为准则**
@@ -183,7 +196,7 @@ jianzhi-bileizhen/
 
 ## 10. 部署速查
 
-环境变量（key 等敏感值存根目录 `.env`，不入 Git，模板见 `.env.example`）：`PORT`=3000｜`DB_PATH`=server/data/jianzhi.db｜`NODE_ENV`=production｜`TRUST_PROXY`=1｜`LLM_API_KEY`（可选，DeepSeek key，启用理由润色）｜`LLM_BASE_URL`/`LLM_MODEL`/`LLM_TIMEOUT_MS`（可选）
+环境变量（key 等敏感值存根目录 `.env`，不入 Git，模板见 `.env.example`）：`PORT`=3000｜`DB_PATH`=server/data/jianzhi.db｜`NODE_ENV`=production｜`TRUST_PROXY`=1｜`HTTPS`=1（HTTPS 托管必开，Cookie 加 Secure）｜`LLM_API_KEY`（可选，DeepSeek key，启用理由润色）｜`LLM_BASE_URL`/`LLM_MODEL`/`LLM_TIMEOUT_MS`（可选）
 
 ```bash
 npm ci                                            # 服务端依赖
@@ -192,14 +205,14 @@ npm run seed
 npm start
 ```
 
-部署后 5 步验证：① `/api/health` 正常 ② 首页 20+ 岗位 ③ 体检/举报/投递/撤销接口预期返回 ④ 无痕窗口跑通求职与发布双流程 ⑤ 备份 `jianzhi.db` 并确认 seed 可重建。托管要求与故障兜底见 `docs/技术文档.md` §9。
+部署后 5 步验证：① `/api/health` 正常 ② 首页正常渲染（空态或已发布数据） ③ 体检/举报/投递/撤销接口预期返回 ④ 无痕窗口跑通求职与发布双流程 ⑤ 备份 `jianzhi.db` 并确认 `npm run seed` 可重建演示数据。托管要求与故障兜底见 `docs/技术文档.md` §9。
 
 ## 11. 交付物与里程碑
 
 - [ ] 体验链接公开可访问，Node 服务健康检查通过，核心功能可运行
 - [ ] 岗位列表、体检、举报、投递均走后端 API 并落 SQLite
 - [ ] 联系电话、学生认证/校外实名认证、发布订单可用，发布后首页可见
-- [ ] 首页 20+ 种子岗位，≥5 条诈骗样例正确标红
+- [ ] 首页正常展示已发布岗位；规则引擎对 ≥5 条诈骗样例正确标红（可用 `npm run seed` 演示数据核验）
 - [ ] 截图 ≥3 张、Session ID ≥3 个、1–5 分钟演示视频（搜索→体检→举报→投递→完善电话/身份→发布）
 
 | 时间 | 节点 |

@@ -5,6 +5,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { badRequest, notFound } = require('../middleware/errors');
+const { requireLogin } = require('../middleware/user');
 const svc = require('../jobsService');
 
 const router = express.Router();
@@ -32,11 +33,17 @@ router.get('/', (req, res) => {
   const items = rows.map(rowToReview);
   const count = items.length;
   const average = count ? Math.round((items.reduce((s, r) => s + r.rating, 0) / count) * 10) / 10 : 0;
-  res.json({ items, summary: { count, average } });
+  const lowCount = items.filter((r) => r.rating <= 2).length;
+  // F7：评价计入岗位可信度（与详情接口同口径）
+  res.json({
+    items,
+    summary: { count, average },
+    credibility: svc.computeCredibility({ count, average, lowCount })
+  });
 });
 
 /** POST /api/reviews */
-router.post('/', (req, res) => {
+router.post('/', requireLogin, (req, res) => {
   const { jobId, rating } = req.body || {};
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
   const author = typeof req.body?.author === 'string' && req.body.author.trim()

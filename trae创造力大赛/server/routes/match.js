@@ -6,6 +6,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { badRequest } = require('../middleware/errors');
+const { requireLogin } = require('../middleware/user');
 const svc = require('../jobsService');
 
 const router = express.Router();
@@ -45,7 +46,7 @@ function overlapCount(userSlots, jobSlots) {
 }
 
 /** POST /api/match */
-router.post('/', (req, res) => {
+router.post('/', requireLogin, (req, res) => {
   const { skills, timeSlots } = req.body || {};
   const userSkills = Array.isArray(skills) ? skills.map(String).map(norm).filter(Boolean) : [];
   const rawSlots = Array.isArray(timeSlots) ? timeSlots : [];
@@ -86,7 +87,7 @@ router.post('/', (req, res) => {
     parts.push(`风险评级为${LEVEL_LABEL[risk.level]}`);
     const reason = parts.join('，') + '。';
 
-    scored.push({ score, distance: job.distance, id: job.id, item: svc.toListItem(row, risk, flags), reason });
+    scored.push({ score, distance: job.distance, id: job.id, item: svc.toListItem(row, risk, flags, req.userId), reason });
   }
 
   scored.sort((a, b) => b.score - a.score || a.distance - b.distance || (a.id < b.id ? -1 : 1));

@@ -1,12 +1,15 @@
 /**
  * api/index.js — fetch 封装与全部后端接口（数据不写死在前端）
  * 错误归一化：非 2xx 抛 ApiError（后端 message 可直接展示）
+ * 游客触发操作类接口（401 LOGIN_REQUIRED）时统一提示并跳登录页
  */
+import { useToast } from '../composables/useToast';
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -24,7 +27,12 @@ async function request(path, { method = 'GET', body } = {}) {
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new ApiError(data?.error?.message || '请求失败，请稍后重试', res.status);
+    const code = data?.error?.code;
+    if (res.status === 401 && code === 'LOGIN_REQUIRED') {
+      useToast().showToast('请先登录后再使用该功能');
+      window.location.hash = '#/login';
+    }
+    throw new ApiError(data?.error?.message || '请求失败，请稍后重试', res.status, code);
   }
   return data;
 }
@@ -41,6 +49,7 @@ function qs(params) {
 // ---- 岗位 ----
 export const getJobs = (filters) => request(`/api/jobs${qs(filters)}`);
 export const getJob = (id) => request(`/api/jobs/${encodeURIComponent(id)}`);
+export const publishJob = (payload) => request('/api/jobs', { method: 'POST', body: payload });
 export const inspectJob = (id) => request(`/api/jobs/${encodeURIComponent(id)}/inspect`, { method: 'POST' });
 export const favoriteJob = (id) => request(`/api/jobs/${encodeURIComponent(id)}/favorite`, { method: 'POST' });
 export const unfavoriteJob = (id) => request(`/api/jobs/${encodeURIComponent(id)}/favorite`, { method: 'DELETE' });
@@ -62,7 +71,27 @@ export const matchJobs = (criteria) => request('/api/match', { method: 'POST', b
 
 // ---- 用户态 ----
 export const getMe = () => request('/api/me');
-export const verifyStudent = () => request('/api/verify', { method: 'POST' });
+export const getMyJobs = () => request('/api/me/jobs');
+export const saveContact = (phone) => request('/api/me/contact', { method: 'PUT', body: { phone } });
+export const updateRole = (role) => request('/api/me/role', { method: 'PUT', body: { role } });
+export const verifyIdentity = (type) => request('/api/verify', { method: 'POST', body: { type } });
+
+// ---- 账号 ----
+export const registerAccount = ({ account, password, nickname }) =>
+  request('/api/auth/register', { method: 'POST', body: { account, password, nickname } });
+export const loginAccount = ({ account, password }) =>
+  request('/api/auth/login', { method: 'POST', body: { account, password } });
+export const logoutAccount = () => request('/api/auth/logout', { method: 'POST' });
+
+// ---- 站内聊天 ----
+export const openConversation = (jobId) =>
+  request(`/api/jobs/${encodeURIComponent(jobId)}/conversations`, { method: 'POST' });
+export const getConversations = () => request('/api/conversations');
+export const getMessages = (id) => request(`/api/conversations/${encodeURIComponent(id)}/messages`);
+export const sendMessage = (id, content) =>
+  request(`/api/conversations/${encodeURIComponent(id)}/messages`, { method: 'POST', body: { content } });
+export const markConversationRead = (id) =>
+  request(`/api/conversations/${encodeURIComponent(id)}/read`, { method: 'POST' });
 
 // ---- 知识库 ----
 export const getKnowledge = () => request('/api/knowledge');

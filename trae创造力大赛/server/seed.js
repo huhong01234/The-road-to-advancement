@@ -437,7 +437,7 @@ function seed() {
   const clear = db.transaction(() => {
     for (const table of [
       'inspection_logs', 'reviews', 'reports', 'favorites', 'applications',
-      'risk_results', 'knowledge', 'jobs', 'users'
+      'messages', 'conversations', 'risk_results', 'knowledge', 'jobs', 'users'
     ]) {
       db.prepare(`DELETE FROM ${table}`).run();
     }

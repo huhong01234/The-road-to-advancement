@@ -20,6 +20,8 @@ const reviewsRouter = require('./routes/reviews');
 const matchRouter = require('./routes/match');
 const meRouter = require('./routes/me');
 const knowledgeRouter = require('./routes/knowledge');
+const authRouter = require('./routes/auth');
+const chatRouter = require('./routes/chat');
 
 const app = express();
 app.disable('x-powered-by');
@@ -48,6 +50,8 @@ app.use('/api/reviews', reviewsRouter);
 app.use('/api/match', matchRouter);
 app.use('/api', meRouter); // GET /api/me、POST /api/verify
 app.use('/api/knowledge', knowledgeRouter);
+app.use('/api/auth', authRouter); // POST /api/auth/register、login、logout
+app.use('/api', chatRouter); // 站内聊天：/api/jobs/:id/conversations、/api/conversations
 
 // 未匹配的 API 路由 → 404
 app.use('/api', (req, res) => {
@@ -64,11 +68,14 @@ if (fs.existsSync(distDir)) {
 app.use(errorHandler);
 
 if (require.main === module) {
-  // 空库自动播种：部署实例（DB_PATH 指向临时目录）首次启动或重建后自动恢复演示数据
-  const jobCount = db.prepare('SELECT COUNT(*) AS c FROM jobs').get();
-  if (jobCount.c === 0) {
-    const { seed } = require('./seed');
-    seed();
+  // 仅补齐产品内置的防骗知识库文案（非演示岗位），幂等；岗位数据不自动写入
+  const knowledgeCount = db.prepare('SELECT COUNT(*) AS c FROM knowledge').get();
+  if (knowledgeCount.c === 0) {
+    const { KNOWLEDGE } = require('./seed');
+    const insert = db.prepare(
+      'INSERT INTO knowledge (id, category, title, description, tip) VALUES (?, ?, ?, ?, ?)'
+    );
+    db.transaction(() => KNOWLEDGE.forEach((k) => insert.run(k.id, k.category, k.title, k.description, k.tip)))();
   }
 
   const PORT = process.env.PORT || 3000;

@@ -1,11 +1,13 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { RefreshCw, Copy } from 'lucide-vue-next';
+import { useRouter } from 'vue-router';
+import { RefreshCw, Copy, X } from 'lucide-vue-next';
 import { inspectText } from '../api';
 import { useToast } from '../composables/useToast';
 import RiskVerdictPanel from '../components/RiskVerdictPanel.vue';
 import EmptyState from '../components/EmptyState.vue';
 
+const router = useRouter();
 const { showToast } = useToast();
 
 const text = ref('');
@@ -29,7 +31,7 @@ async function inspect() {
   try {
     result.value = await inspectText(text.value.trim());
   } catch (e) {
-    failed.value = true; // 体检失败空态，输入文本保留
+    failed.value = true;
   } finally {
     inspecting.value = false;
   }
@@ -48,49 +50,57 @@ async function copyResult() {
 </script>
 
 <template>
-  <!-- 自由文本体检页（UI设计文档 §5.4） -->
-  <div class="page inspect-page">
-    <h1 class="page-title">自由文本体检</h1>
-
-    <section class="card input-block">
-      <textarea
-        v-model="text"
-        rows="7"
-        maxlength="2000"
-        placeholder="粘贴兼职广告、群消息或朋友圈文案"
-        aria-label="待体检文本"
-      ></textarea>
-      <div class="chips sample-chips">
-        <button v-for="s in SAMPLES" :key="s.label" class="chip" @click="text = s.text">{{ s.label }}</button>
-      </div>
-    </section>
-
-    <button class="btn btn-primary inspect-btn" :disabled="!canInspect" @click="inspect">
-      {{ inspecting ? '体检中...' : '开始体检' }}
-    </button>
-
-    <EmptyState
-      v-if="failed"
-      :icon="RefreshCw"
-      title="暂无法体检，请稍后重试"
-      action-text="重新体检"
-      @action="inspect"
-    />
-
-    <section v-if="result" class="result-block">
-      <RiskVerdictPanel :risk="result" />
-      <button class="btn btn-secondary copy-btn" @click="copyResult">
-        <Copy :size="16" :stroke-width="2" /> 复制结果
+  <!-- 自由文本体检 -->
+  <div class="checkup-page">
+    <header class="page-head">
+      <h2>自由文本体检</h2>
+      <button class="icon-action" aria-label="返回首页" @click="router.push('/')">
+        <X :size="18" :stroke-width="1.8" />
       </button>
-    </section>
+    </header>
+
+    <div class="app-scroll">
+      <div class="page-content">
+        <section class="surface">
+          <label class="field-label" for="ad-text">兼职广告内容</label>
+          <textarea id="ad-text" v-model="text" class="textarea ad-textarea" maxlength="2000" placeholder="粘贴兼职广告、群消息或朋友圈文案"></textarea>
+          <div class="example-chips">
+            <button v-for="s in SAMPLES" :key="s.label" class="chip" @click="text = s.text">{{ s.label }}</button>
+          </div>
+        </section>
+
+        <button class="btn btn-primary btn-block" :disabled="!canInspect" @click="inspect">
+          {{ inspecting ? '体检中...' : '开始体检' }}
+        </button>
+
+        <EmptyState
+          v-if="failed"
+          :icon="RefreshCw"
+          title="暂无法体检，请稍后重试"
+          action-text="重新体检"
+          @action="inspect"
+        />
+
+        <template v-if="result">
+          <RiskVerdictPanel :risk="result" />
+          <button class="btn btn-secondary btn-block" @click="copyResult">
+            <Copy :size="16" :stroke-width="1.8" /> 复制结果
+          </button>
+        </template>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.page-title { font-size: 20px; font-weight: 700; }
-.input-block { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-.sample-chips { flex-wrap: nowrap; }
-.inspect-btn { width: 100%; }
-.result-block { display: flex; flex-direction: column; gap: 10px; }
-.copy-btn { width: 100%; }
+.checkup-page { min-height: 100vh; display: flex; flex-direction: column; }
+.app-scroll { flex: 1; overflow-y: auto; }
+.page-content { padding: 12px 12px 88px; display: flex; flex-direction: column; gap: 12px; }
+
+.surface { padding: 14px; }
+.field-label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.ad-textarea { min-height: 160px; }
+.example-chips { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; scrollbar-width: none; }
+.example-chips::-webkit-scrollbar { display: none; }
+.example-chips .chip { height: 32px; padding: 0 10px; font-size: 12px; }
 </style>

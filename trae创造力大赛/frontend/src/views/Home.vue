@@ -16,7 +16,7 @@ const { showToast } = useToast();
 const filters = reactive({ query: '', category: '', risk: '', distance: '' });
 const items = ref([]);
 const summary = ref(null);
-const loading = ref(true); // 初次加载（骨架屏）
+const loading = ref(true);
 const failed = ref(false);
 const drawerOpen = ref(false);
 
@@ -28,7 +28,7 @@ async function loadJobs() {
   failed.value = false;
   try {
     const data = await getJobs(filters);
-    if (seq !== requestSeq) return; // 丢弃过期响应
+    if (seq !== requestSeq) return;
     items.value = data.items;
     summary.value = data.summary;
   } catch (e) {
@@ -40,32 +40,25 @@ async function loadJobs() {
   }
 }
 
-function onFiltersChange(next) {
-  Object.assign(filters, next);
-}
+function onFiltersChange(next) { Object.assign(filters, next); }
 
-// 输入防抖 300ms；筛选 chips 即时生效
 watch(
   () => ({ ...filters }),
   (next, prev) => {
     if (JSON.stringify(next) === JSON.stringify(prev)) return;
     clearTimeout(debounceTimer);
-    if (next.query !== prev.query) {
-      debounceTimer = setTimeout(loadJobs, 300);
-    } else {
-      loadJobs();
-    }
+    if (next.query !== prev.query) debounceTimer = setTimeout(loadJobs, 300);
+    else loadJobs();
   }
 );
 
-const hasFilter = computed(
-  () => filters.query || filters.category || filters.risk || filters.distance
-);
+function showHighRisk() {
+  Object.assign(filters, { risk: 'red' });
+}
 function clearFilters() {
   Object.assign(filters, { query: '', category: '', risk: '', distance: '' });
 }
 
-// ---- 卡片级动作：接口成功后再更新 UI，失败回滚并提示重试 ----
 async function toggleFavorite(job) {
   const target = !job.favorite;
   try {
@@ -73,6 +66,7 @@ async function toggleFavorite(job) {
     else await unfavoriteJob(job.id);
     job.favorite = target;
   } catch (e) {
+    if (e.code === 'LOGIN_REQUIRED') return; // 已由 api 层提示并跳转登录
     showToast('收藏未成功，请重试');
   }
 }
@@ -84,78 +78,75 @@ async function onApply(job) {
   try {
     await applyJob(job.id);
     job.applied = true;
-    showToast('已接单');
+    showToast('已投递，等待岗位发布者响应');
   } catch (e) {
-    showToast(e.status === 409 ? '已投递该岗位' : '接单未成功，请重试');
+    if (e.code === 'LOGIN_REQUIRED') return;
+    if (e.code === 'CANNOT_APPLY_OWN_JOB') showToast('不能接取自己发布的订单');
+    else showToast(e.status === 409 ? '已投递该岗位' : '接单未成功，请重试');
   } finally {
     applying.delete(job.id);
   }
 }
 
-function openDetail(job) {
-  router.push(`/job/${job.id}`);
-}
-function openReport(job) {
-  router.push(`/report/${job.id}`);
-}
+function openDetail(job) { router.push(`/job/${job.id}`); }
+function openReport(job) { router.push(`/report/${job.id}`); }
 
 onMounted(loadJobs);
 onBeforeUnmount(() => clearTimeout(debounceTimer));
 </script>
 
 <template>
-  <!-- 首页接单台：常驻筛选区 + 结果摘要 + 订单流（UI设计文档 §5.1） -->
+  <!-- 首页接单台：常驻筛选 + 结果摘要 + 订单流 -->
   <div class="home">
     <div class="sticky-top">
       <FilterDock :filters="filters" @update-filters="onFiltersChange" />
     </div>
 
-    <main class="page">
-      <!-- 结果摘要行 -->
-      <div v-if="summary" class="summary-row">
-        <p class="summary-text count" v-if="summary.total > 0">
-          {{ summary.total }} 个兼职 · <span class="s-green">可信 {{ summary.green }}</span> ·
-          <span class="s-red">高危 {{ summary.red }}</span>
-        </p>
-        <p v-else class="text-muted">暂无兼职</p>
+    <div class="app-scroll">
+      <div v-if="summary" class="summary">
+        <span class="summary-text">
+          <span>{{ summary.total }} 个兼职 · <span class="ok-count">可信 {{ summary.green }}</span> · </span>
+          <button class="risk-count" type="button" @click="showHighRisk">高危 {{ summary.red }}</button>
+        </span>
         <div class="summary-actions">
           <button class="btn btn-secondary btn-sm" @click="drawerOpen = true">智能匹配</button>
-          <button class="btn btn-secondary btn-sm" @click="router.push('/inspect')">粘贴体检</button>
         </div>
       </div>
 
-      <JobListSkeleton v-if="loading" />
+      <div class="page">
+        <JobListSkeleton v-if="loading" />
 
-      <EmptyState
-        v-else-if="failed"
-        :icon="RefreshCw"
-        title="接口暂时不可用"
-        desc="请检查网络后重试"
-        action-text="重新加载"
-        @action="loadJobs"
-      />
-
-      <EmptyState
-        v-else-if="items.length === 0"
-        :icon="SearchX"
-        title="没有找到匹配的兼职"
-        desc="换个关键词或清除筛选试试"
-        action-text="清除筛选"
-        @action="clearFilters"
-      />
-
-      <div v-else class="job-list">
-        <JobCard
-          v-for="job in items"
-          :key="job.id"
-          :job="job"
-          @open="openDetail"
-          @favorite="toggleFavorite"
-          @apply="onApply"
-          @report="openReport"
+        <EmptyState
+          v-else-if="failed"
+          :icon="RefreshCw"
+          title="接口暂时不可用"
+          desc="请检查网络后重试"
+          action-text="重新加载"
+          @action="loadJobs"
         />
+
+        <EmptyState
+          v-else-if="items.length === 0"
+          :icon="SearchX"
+          title="没有找到匹配的兼职"
+          desc="换个关键词或清除筛选试试"
+          action-text="清除筛选"
+          @action="clearFilters"
+        />
+
+        <div v-else class="order-list">
+          <JobCard
+            v-for="job in items"
+            :key="job.id"
+            :job="job"
+            @open="openDetail"
+            @favorite="toggleFavorite"
+            @apply="onApply"
+            @report="openReport"
+          />
+        </div>
       </div>
-    </main>
+    </div>
 
     <MatchDrawer
       :open="drawerOpen"
@@ -166,18 +157,28 @@ onBeforeUnmount(() => clearTimeout(debounceTimer));
 </template>
 
 <style scoped>
-.home { display: flex; flex-direction: column; min-height: calc(100vh - 124px); }
+.home { display: flex; flex-direction: column; min-height: calc(100vh - 120px); }
 .sticky-top { position: sticky; top: 56px; z-index: 30; }
-.summary-row {
+.app-scroll { flex: 1; }
+.summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px 8px;
+  background: var(--bg-page);
 }
-.summary-text { font-size: 13px; color: var(--text-secondary); }
-.s-green { color: var(--risk-green-text); }
-.s-red { color: var(--risk-red-text); }
-.summary-actions { display: flex; gap: 8px; }
-.job-list { display: flex; flex-direction: column; gap: 12px; }
+.summary-text { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+.ok-count { color: var(--text-secondary); }
+.risk-count {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--risk-red-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.summary-actions { flex: none; }
+.summary-actions .btn { border-radius: 12px; font-size: 12px; }
+.order-list { display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; }
 </style>

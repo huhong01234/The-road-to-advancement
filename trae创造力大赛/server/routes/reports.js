@@ -5,6 +5,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { badRequest, notFound, asyncWrap } = require('../middleware/errors');
+const { requireLogin } = require('../middleware/user');
 const svc = require('../jobsService');
 
 const router = express.Router();
@@ -12,7 +13,7 @@ const router = express.Router();
 const NOTE_MAX = 200;
 
 /** POST /api/jobs/:id/report — 事务写入举报 + 重算风险并更新缓存 */
-router.post('/jobs/:id/report', asyncWrap(async (req, res) => {
+router.post('/jobs/:id/report', requireLogin, asyncWrap(async (req, res) => {
   const row = svc.getJobRow(req.params.id);
   if (!row) throw notFound('岗位不存在');
 

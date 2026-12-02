@@ -60,8 +60,18 @@ test('polishRisk 定级未变时复用缓存 reason（不依赖 LLM）', async (
 
 let cookie = '';
 
+// 操作类接口需登录：先注册账号并取 Cookie
+test('注册测试账号（后续体检调用以账号身份执行）', async () => {
+  const res = await request(app).post('/api/auth/register').send({
+    account: '13800009999',
+    password: 'abc12345'
+  });
+  cookie = (res.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ') || cookie;
+  assert.strictEqual(res.status, 201);
+});
+
 test('自由文本体检：网络失败回退预置文案且返回 red', async () => {
-  const res = await request(app).post('/api/inspect').send({ text: '足不出户，日赚百元，先垫付刷单' });
+  const res = await request(app).post('/api/inspect').set('Cookie', cookie).send({ text: '足不出户，日赚百元，先垫付刷单' });
   cookie = (res.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ') || cookie;
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.body.level, 'red');

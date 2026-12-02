@@ -32,7 +32,8 @@ function withCookie(req) {
 
 function captureCookie(res) {
   const set = res.headers['set-cookie'];
-  if (set && !cookie) {
+  if (set) {
+    // 始终取最新 Cookie（注册/登录后 uid 会切换为账号用户）
     cookie = Array.isArray(set) ? set.map((c) => c.split(';')[0]).join('; ') : set.split(';')[0];
   }
 }
@@ -43,6 +44,34 @@ test('GET /api/health 返回 200 且数据库正常', async () => {
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.body.status, 'ok');
   assert.strictEqual(res.body.db, 'ok');
+});
+
+// 操作类接口需登录：先注册测试账号（后续测试均以账号身份执行）
+test('POST /api/auth/register 创建账号并自动登录', async () => {
+  const res = await request(app).post('/api/auth/register').send({
+    account: '13800001234',
+    password: 'abc12345',
+    nickname: '测试账号'
+  });
+  captureCookie(res);
+  assert.strictEqual(res.status, 201);
+  assert.strictEqual(res.body.user.nickname, '测试账号');
+  assert.strictEqual(res.body.user.accountMasked, '138****1234');
+});
+
+test('游客操作返回 401 LOGIN_REQUIRED（游客只读）', async () => {
+  // 不带 Cookie 请求 = 新游客会话
+  const fav = await request(app).post('/api/jobs/job_001/favorite');
+  assert.strictEqual(fav.status, 401);
+  assert.strictEqual(fav.body.error.code, 'LOGIN_REQUIRED');
+
+  const inspect = await request(app).post('/api/inspect').send({ text: '测试文本' });
+  assert.strictEqual(inspect.status, 401);
+  assert.strictEqual(inspect.body.error.code, 'LOGIN_REQUIRED');
+
+  const report = await request(app).post('/api/jobs/job_001/report').send({ reason: 'charge_fee', note: 'x' });
+  assert.strictEqual(report.status, 401);
+  assert.strictEqual(report.body.error.code, 'LOGIN_REQUIRED');
 });
 
 test('GET /api/jobs 返回 20+ 条岗位与 summary', async () => {

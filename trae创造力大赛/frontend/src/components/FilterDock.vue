@@ -1,15 +1,16 @@
 <script setup>
 import { Search } from 'lucide-vue-next';
 
-const props = defineProps({
-  filters: {
-    type: Object,
-    required: true // { query, category, risk, distance }
-  }
-});
+const props = defineProps({ filters: { type: Object, required: true } });
 const emit = defineEmits(['update-filters']);
 
-const CATEGORIES = ['全部', '家教', '校园大使', '餐饮', '促销', '客服', '线上'];
+const CATEGORIES = [
+  { label: '全部', value: '' },
+  { label: '家教', value: '家教' },
+  { label: '校园', value: '校园大使' },
+  { label: '餐饮', value: '餐饮' },
+  { label: '线上', value: '线上' }
+];
 const RISKS = [
   { label: '全部', value: '' },
   { label: '可信', value: 'green' },
@@ -26,73 +27,87 @@ const DISTANCES = [
 function set(patch) {
   emit('update-filters', { ...props.filters, ...patch });
 }
-function onQueryInput(e) {
-  set({ query: e.target.value });
-}
 </script>
 
 <template>
-  <!-- 常驻筛选区：搜索行 + 类型/风险/距离 chips（UI设计文档 §4.4） -->
-  <div class="filter-dock">
-    <div class="search-row">
-      <Search :size="18" :stroke-width="2" class="search-icon" aria-hidden="true" />
+  <!-- 筛选区：搜索 44px + 类型/风险/距离三行 chips（新稿） -->
+  <div class="phone-filter">
+    <div class="search-field">
+      <Search :size="18" :stroke-width="1.8" class="search-icon" aria-hidden="true" />
       <input
-        class="search-input"
         type="search"
         placeholder="搜索兼职、地点或关键词"
         :value="filters.query"
-        @input="onQueryInput"
-        aria-label="搜索兼职"
+        aria-label="搜索兼职、地点或关键词"
+        @input="set({ query: $event.target.value })"
       />
     </div>
-    <div class="chips">
-      <button
-        v-for="c in CATEGORIES"
-        :key="`cat-${c}`"
-        class="chip"
-        :class="{ active: (filters.category || '全部') === c }"
-        @click="set({ category: c === '全部' ? '' : c })"
-      >
-        {{ c }}
-      </button>
-    </div>
-    <div class="chips">
-      <button
-        v-for="r in RISKS"
-        :key="`risk-${r.value}`"
-        class="chip"
-        :class="{ active: (filters.risk || '') === r.value }"
-        @click="set({ risk: r.value })"
-      >
-        {{ r.label }}
-      </button>
-      <span class="chip-sep" aria-hidden="true"></span>
-      <button
-        v-for="d in DISTANCES"
-        :key="`dist-${d.value}`"
-        class="chip"
-        :class="{ active: (filters.distance || '') === d.value }"
-        @click="set({ distance: d.value })"
-      >
-        {{ d.label }}
-      </button>
+
+    <div class="chip-rails">
+      <div class="chip-rail">
+        <span class="group-label">类型</span>
+        <button
+          v-for="c in CATEGORIES"
+          :key="c.label"
+          class="chip"
+          :class="{ selected: (filters.category || '') === c.value }"
+          @click="set({ category: c.value })"
+        >{{ c.label }}</button>
+      </div>
+      <div class="chip-rail">
+        <span class="group-label">风险</span>
+        <button
+          v-for="r in RISKS"
+          :key="r.label"
+          class="chip"
+          :class="{ selected: (filters.risk || '') === r.value }"
+          @click="set({ risk: r.value })"
+        >{{ r.label }}</button>
+      </div>
+      <div class="chip-rail">
+        <span class="group-label">距离</span>
+        <button
+          v-for="d in DISTANCES"
+          :key="d.label"
+          class="chip"
+          :class="{ selected: (filters.distance || '') === d.value }"
+          @click="set({ distance: d.value })"
+        >{{ d.label }}</button>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.filter-dock {
+.phone-filter {
+  padding: 12px 14px 14px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 10px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
-.search-row { display: flex; align-items: center; gap: 8px; height: 40px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); padding: 0 12px; }
-.search-row:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.search-icon { color: var(--text-muted); flex: 0 0 auto; }
-.search-input { border: none; padding: 0; height: 100%; background: none; }
-.search-input:focus-visible { outline: none; }
-.chip-sep { width: 8px; flex: 0 0 auto; }
+.search-field {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+.search-field:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.search-icon { color: var(--text-muted); flex: none; }
+.search-field input { border: none; padding: 0; height: 100%; min-height: 0; background: none; font-size: 14px; }
+.search-field input:focus-visible { outline: none; }
+
+.chip-rails { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.chip-rail { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.chip-rail::-webkit-scrollbar { display: none; }
+.group-label {
+  flex: none;
+  align-self: center;
+  min-width: 26px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
 </style>

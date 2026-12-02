@@ -8,6 +8,7 @@ const express = require('express');
 const { db } = require('../db');
 const { inspectText } = require('../riskEngine');
 const { badRequest, notFound, asyncWrap } = require('../middleware/errors');
+const { requireLogin } = require('../middleware/user');
 const svc = require('../jobsService');
 
 const router = express.Router();
@@ -20,7 +21,7 @@ function jobText(job) {
 }
 
 /** POST /api/jobs/:id/inspect — 实时体检并更新缓存 */
-router.post('/jobs/:id/inspect', asyncWrap(async (req, res) => {
+router.post('/jobs/:id/inspect', requireLogin, asyncWrap(async (req, res) => {
   const row = svc.getJobRow(req.params.id);
   if (!row) throw notFound('岗位不存在');
 
@@ -35,7 +36,7 @@ router.post('/jobs/:id/inspect', asyncWrap(async (req, res) => {
 }));
 
 /** POST /api/inspect — 自由文本体检（同文本命中缓存恒定返回） */
-router.post('/inspect', asyncWrap(async (req, res) => {
+router.post('/inspect', requireLogin, asyncWrap(async (req, res) => {
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
   if (!text) throw badRequest('请输入要体检的兼职文本');
   if (text.length > FREE_TEXT_MAX) throw badRequest('文本长度不能超过 2000 字');
