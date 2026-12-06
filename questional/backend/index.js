@@ -3,6 +3,7 @@ import Koa from 'koa';
 const app = new Koa();
 import homeRouter from './routes/home.js';
 import cors from '@koa/cors';
+import questionRouter from './routes/question.js';
 
 
 
@@ -15,6 +16,8 @@ app.use(homeRouter.routes());
 // app.use((ctx)=>{
 //     ctx.body='你好，世界';
 // })
+
+app.use(questionRouter.routes());
 
 
 
