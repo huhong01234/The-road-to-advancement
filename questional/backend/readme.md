@@ -10,6 +10,8 @@
 3. 问卷调查回答表(responses_answers)
 4. 问卷调查类型表(responses)
 
+## 接口设计
+1. 首页接口（/home ）
 
 
 
