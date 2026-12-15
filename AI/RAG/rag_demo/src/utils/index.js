@@ -46,3 +46,7 @@ export async function getEmbeddings(text) {
   // ]
 
 }
+
+export async function getVector(text){
+  return (await getEmbedding(text)).embedding
+}
