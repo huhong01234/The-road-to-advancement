@@ -2,7 +2,7 @@ import { useRef,useState } from 'react'
 
 export default function App() {
   const inputRef = useRef(null)
-  const [output,setOutput]= useState('')
+  const [output,setOutput]= useState('思考中...')
 
   const sendMessage = async () => {
     const msg = inputRef.current.value
