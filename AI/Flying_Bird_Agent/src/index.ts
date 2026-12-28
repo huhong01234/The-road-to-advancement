@@ -13,7 +13,7 @@ const qwen = createOpenAI({
     apiKey: process.env.DASHSCOPE_API_KEY,
 })
 
-const model = process.env.DASHSCOPE_API_KEY ? qwen.chat('qwen3.8-max-0902') : createMockModel()
+const model = process.env.DASHSCOPE_API_KEY ? qwen.chat('kimi-k3') : createMockModel()
 
 const rl = createInterface({
     input: process.stdin,//从标准输入读取
