@@ -3,8 +3,9 @@ import { streamText, type ModelMessage } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai'
 import { createMockModel } from './mock-model.ts'
 import { createInterface } from 'node:readline'
-import { weatherTool } from './tools/utility-tools.ts'
 import { agentLoop, type BudgetState } from './agent/loop.ts'
+import { ToolRegistry } from './tools/tool-registry.ts'
+import { allTools } from './tools/file-tools.ts'
 
 
 
@@ -20,21 +21,18 @@ const rl = createInterface({
     output: process.stdout,//输出到标准输出
 })
 const messages: ModelMessage[] = []
-const tools = { get_weather: weatherTool, }
 const SYSTEM = '你是一个Flying_Bird_Agent，一个专注于软件开发的AI助手，你说话简洁明了，喜欢用代码解决用户的问题。如果用户的问题不够清晰，你会反问而不是瞎猜。'
 const budget: BudgetState = { used: 0, limit: 10000 }
-// async function main() {
-
-//     const  result  = streamText({
-//         model: model as any,
-//         prompt: '用一句话介绍一下你自己',
-//     })
-//     for await (const chunk of result.textStream) {
-//         process.stdout.write(chunk)
-//     }
-//     console.log()
-// }
-// main()
+const registry = new ToolRegistry()
+registry.register(...allTools)
+console.log(`已注册${registry.getAll.length}个工具`);
+for (const tool of registry.getAll()) {
+    const flags=[
+        tool.isConcurrecySafe?'并行':'串行',
+        tool.isReadOnly?'只读':'可写',
+    ].join(',')
+    console.log(`- ${tool.name}(${flags})`);
+}
 
 function ask() {
     rl.question('\nYou:', async (input) => {
@@ -45,7 +43,7 @@ function ask() {
         }
         messages.push({ role: 'user', content: trimmed })
 
-        await agentLoop(model, tools, messages, SYSTEM, budget)//自己定义的Agent循环
+        await agentLoop(model, registry, messages, SYSTEM, budget)//自己定义的Agent循环
         ask()
     })
 }

@@ -1,6 +1,7 @@
 import { streamText, type ModelMessage } from 'ai'
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection.ts'
 import { sleep, calculateDelay, isRetryable } from './retry.ts'
+import { ToolRegistry } from '../tools/tool-registry.ts'
 
 const MAX_STEPS = 50  // 最大循环次数
 const MAX_RETRIES = 3  // 最大重试次数
@@ -14,7 +15,7 @@ export interface BudgetState {
 
 export async function agentLoop(
   model: any,
-  tools: any,
+  registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
   budget: BudgetState,
@@ -43,7 +44,7 @@ export async function agentLoop(
           model: model as any,
           system,
           messages,
-          tools,
+          tools: registry.toAISDKFormat(),
           maxRetries: 0
         })
 
@@ -69,11 +70,8 @@ export async function agentLoop(
                     content: `[系统提醒] ${detection.message}。请换个思路解决问题，不要重复同样的操作。`
                   })
                 }
-
               }
-
               recordCall(part.toolName, part.input)   // 记录调用
-
               break;
             case 'tool-result': // 工具返回了结果
               console.log(`\n [结果：${JSON.stringify(part.output)}]`)
