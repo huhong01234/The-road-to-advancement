@@ -5,11 +5,19 @@ import { sleep, calculateDelay, isRetryable } from './retry.ts'
 const MAX_STEPS = 50  // 最大循环次数
 const MAX_RETRIES = 3  // 最大重试次数
 
+export interface BudgetState {
+  used: number  // 已用token
+  limit: number  // 总token
+}
+
+
+
 export async function agentLoop(
   model: any,
   tools: any,
   messages: ModelMessage[],
   system: string,
+  budget: BudgetState,
 ) {
   let step = 0  // 当前循环次数
   resetHistory()
@@ -18,19 +26,15 @@ export async function agentLoop(
     step++
     console.log(`\n ----step ${step} ----`);
 
-    // const result = streamText({
-    //   model: model as any,
-    //   system,
-    //   messages,
-    //   tools,
-    //   maxRetries: 0
-    // })
 
     let hasToolCall = false
     let fullText = ''
     let shouldBreak = false
     let lastToolCall: { name: string, input: unknown } | null = null
     let stepResponse: Awaited<ReturnType<typeof streamText>['response']>
+    let stepUsage:any
+
+
 
     // 步骤重试
     for (let attempt = 1; ; attempt++) {
@@ -81,6 +85,7 @@ export async function agentLoop(
         }
 
         stepResponse = await result.response  // 等待模型返回完整结果
+        stepUsage =await result.usage
         break
       } catch (error) {
         if (attempt > MAX_RETRIES || !isRetryable(error)) throw error
@@ -103,6 +108,17 @@ export async function agentLoop(
     // 拿到这一步的完整结果，追加到消息历史
     const stepMessages = stepResponse.messages
     messages.push(...stepMessages)
+    //token预算追踪:budget 由调用方持有，每一轮循环持续累计
+    const inp = typeof stepUsage?.inputTokens === 'number'? stepUsage.inputTokens : (stepUsage.inputTokens?.total ?? 0)
+    const out = typeof stepUsage?.outputTokens === 'number'? stepUsage.outputTokens : (stepUsage.outputTokens?.total ?? 0)
+    budget.used += inp + out
+    const pct = Math.round((budget.used / budget.limit) * 100)
+    console.log(`\n [已用token: ${budget.used}/${budget.limit}，${pct}%]`);
+    if (budget.used >= budget.limit) {
+      console.log(`\n [已用token超过预算，Agent已强制停止]`);
+      break
+    }
+
 
     // 退出条件：模型没有再需要调用的工具了
     if (!hasToolCall) {
@@ -111,7 +127,7 @@ export async function agentLoop(
     }
 
     // 如果还有工具调用
-    console.log(' → 模型还在工作，继续下一步... ');
+    console.log(' → 模型还在工作，正在继续下一步... ');
 
   }
 
