@@ -25,7 +25,7 @@ const SYSTEM = '你是一个Flying_Bird_Agent，一个专注于软件开发的AI
 const budget: BudgetState = { used: 0, limit: 10000 }
 const registry = new ToolRegistry()
 registry.register(...allTools)
-console.log(`已注册${registry.getAll.length}个工具`);
+console.log(`已注册${registry.getAll().length}个工具`);
 for (const tool of registry.getAll()) {
     const flags=[
         tool.isConcurrecySafe?'并行':'串行',
