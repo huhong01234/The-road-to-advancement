@@ -6,6 +6,8 @@ import { createInterface } from 'node:readline'
 import { agentLoop, type BudgetState } from './agent/loop.ts'
 import { ToolRegistry } from './tools/tool-registry.ts'
 import { allTools } from './tools/file-tools.ts'
+import { bashTool } from './tools/shell-tool.ts'
+import { webFetchTool ,pickSearchTool} from './tools/web-search.ts'
 
 
 
@@ -14,7 +16,7 @@ const qwen = createOpenAI({
     apiKey: process.env.DASHSCOPE_API_KEY,
 })
 
-const model = process.env.DASHSCOPE_API_KEY ? qwen.chat('qwen3.8-max-0902') : createMockModel()
+const model = process.env.DASHSCOPE_API_KEY ? qwen.chat('deepseek-v4.1-flash-1214') : createMockModel()
 
 const rl = createInterface({
     input: process.stdin,//从标准输入读取
@@ -22,9 +24,9 @@ const rl = createInterface({
 })
 const messages: ModelMessage[] = []
 const SYSTEM = '你是一个Flying_Bird_Agent，一个专注于软件开发的AI助手，你说话简洁明了，喜欢用代码解决用户的问题。如果用户的问题不够清晰，你会反问而不是瞎猜。'
-const budget: BudgetState = { used: 0, limit: 10000 }
+const budget: BudgetState = { used: 0, limit: 100000 }
 const registry = new ToolRegistry()
-registry.register(...allTools)
+registry.register(...allTools, bashTool, webFetchTool,pickSearchTool())
 console.log(`已注册${registry.getAll().length}个工具`);
 for (const tool of registry.getAll()) {
     const flags=[
